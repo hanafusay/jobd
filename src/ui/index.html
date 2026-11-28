@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>jobd Dashboard</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">jobd</a>
+    <nav class="tabs" role="tablist" id="tabs"></nav>
+    <span class="path" id="bind-pill">127.0.0.1:18770</span>
+    <input class="topbar-search" id="topbar-search" type="search" placeholder="検索 (id / 説明 / ハーネス)" />
+    <span class="actions" id="topbar-actions"></span>
+  </header>
+  <main id="app">
+    <p class="summary" id="load-msg">読み込み中…</p>
+  </main>
+  <div id="modal-root" class="modal-root hidden" aria-hidden="true"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
