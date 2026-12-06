@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { openDatabase, claimCursor, insertRun, listRuns } from '../src/store/db.mjs';
+import { openDatabase, claimCursor, insertRun, listRuns, recoverInterruptedRuns } from '../src/store/db.mjs';
 import { tryAcquireLock, releaseLock, ccSlackBridgeLeasePath } from '../src/store/resource-lock.mjs';
 import { appendLog, tailLog, rotateBySize } from '../src/store/log-store.mjs';
 
@@ -21,6 +21,30 @@ test('sqlite runs and cursor claim', (t) => {
     error_message: null, log_path: '/tmp/x.log',
   });
   assert.equal(listRuns(db, { jobId: 'job-a' }).length, 1);
+});
+
+test('startup recovery frees a claim and run left by a jobd process that died mid-run', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'jobd-db-'));
+  const db = openDatabase(join(dir, 'state.db'));
+  t.after(() => { db.close(); });
+  const slot = 1_000_000;
+  claimCursor(db, 'job-a', slot, slot);
+  insertRun(db, {
+    run_id: 'orphan', job_id: 'job-a', trigger: 'scheduled', scheduled_for_ms: slot,
+    started_at_ms: slot, finished_at_ms: null, duration_ms: null, pid: null,
+    status: 'running', exit_code: null, signal: null, attempts: 1, zero_side_effect: 0,
+    summary: null, resume_hint: null, warnings_json: null, metrics_json: null,
+    error_message: null, log_path: '/tmp/x.log',
+  });
+
+  const restartedAt = slot + 2 * 60_000;
+  recoverInterruptedRuns(db, restartedAt);
+
+  assert.equal(claimCursor(db, 'job-a', slot + 5 * 60_000, restartedAt).ok, true);
+  const [run] = listRuns(db, { jobId: 'job-a' });
+  assert.equal(run.status, 'error');
+  assert.equal(run.finished_at_ms, restartedAt);
+  assert.match(run.error_message, /jobd restarted/);
 });
 
 test('resource lock acquire and release', () => {

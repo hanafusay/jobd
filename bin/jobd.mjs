@@ -121,9 +121,10 @@ const handle = createRoutes({
 const server = createJobdServer({ port, handle, socketPath: defaultSocketPath(stateDir) });
 server.start();
 
-dbApi.reclaimStaleClaims(db);
-
-runStartupBootstrap({ server, stateDir, supervisor, scheduler });
+server.httpServer.once('listening', () => {
+  dbApi.recoverInterruptedRuns(db);
+  runStartupBootstrap({ server, stateDir, supervisor, scheduler });
+});
 
 const schedulerTimer = setInterval(() => {
   scheduler.tick().catch((err) => console.error('[jobd] scheduler', err));
