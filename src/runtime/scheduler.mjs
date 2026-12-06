@@ -20,7 +20,6 @@ export function createScheduler(ctx) {
   const {
     claimCursor,
     ensureSchedulerCursor,
-    reclaimStaleClaims,
     getCursor,
     insertRun,
     listRuns,
@@ -40,8 +39,6 @@ export function createScheduler(ctx) {
 
   const inFlight = new Set();
   let ticking = false;
-
-  reclaimStaleClaims(db);
 
   function clearRetry(jobId) {
     setKv(db, `retry:${jobId}`, null);

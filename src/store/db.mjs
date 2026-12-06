@@ -136,14 +136,16 @@ export function ensureSchedulerCursor(db, jobId, nowMs = Date.now()) {
   return minute;
 }
 
-export function reclaimStaleClaims(db, staleMs = 30 * 60_000, nowMs = Date.now()) {
-  const rows = db.prepare(`
-    SELECT job_id FROM scheduler_cursors WHERE claimed_epoch_ms IS NOT NULL AND updated_at < ?
-  `).all(nowMs - staleMs);
-  for (const row of rows) {
-    db.prepare('UPDATE scheduler_cursors SET claimed_epoch_ms = NULL, updated_at = ? WHERE job_id = ?').run(nowMs, row.job_id);
-  }
-  return rows.length;
+export function recoverInterruptedRuns(db, nowMs = Date.now()) {
+  db.prepare(`
+    UPDATE runs
+    SET status = 'error',
+        finished_at_ms = @nowMs,
+        duration_ms = @nowMs - started_at_ms,
+        error_message = 'interrupted: jobd restarted before the run finished'
+    WHERE status = 'running'
+  `).run({ nowMs });
+  db.prepare('UPDATE scheduler_cursors SET claimed_epoch_ms = NULL, updated_at = ? WHERE claimed_epoch_ms IS NOT NULL').run(nowMs);
 }
 
 export function getCursor(db, jobId) {
