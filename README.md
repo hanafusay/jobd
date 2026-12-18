@@ -122,6 +122,10 @@ exec:
   resultProtocol: exit-code
 ```
 
+`timeoutSeconds` は、Macが起きている時間だけで数えます。
+電池駆動のスリープ中に短いDarkWakeで始まった実行は、Macと一緒に止まり、次に起きたときに続きから動きます。
+`preventSleep` の `caffeinate -i` はDarkWake中のスリープを止めないため、スリープしていた時間を数えると、数秒しか動いていない実行が時間切れになります。
+
 ## 通知と監視
 
 ジョブ失敗、サービスの連続異常終了、ヘルスチェック失敗をSQLiteへ保存します。
