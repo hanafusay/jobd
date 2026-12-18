@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { envelopeToRunFields, readResultEnvelope } from './result-envelope.mjs';
+import { startAwakeTimer } from './awake-timer.mjs';
 
 const MIN_ENV_KEYS = ['PATH', 'HOME', 'LANG', 'TZ', 'USER', 'SHELL', 'JOBD_RESULT_FILE'];
 
@@ -74,12 +75,12 @@ export function runExecSpec(exec, {
     let timedOut = false;
     let timer;
     if (timeoutSeconds != null && timeoutSeconds > 0) {
-      timer = setTimeout(() => {
+      timer = startAwakeTimer(timeoutSeconds * 1000, () => {
         timedOut = true;
         try { process.kill(-child.pid, 'SIGKILL'); } catch {
           try { child.kill('SIGKILL'); } catch { /* noop */ }
         }
-      }, timeoutSeconds * 1000);
+      });
     }
     if (stdin) {
       child.stdin.write(stdin);
@@ -96,7 +97,7 @@ export function runExecSpec(exec, {
     child.stdout.on('data', (c) => { stdout += pump(c, 'out'); });
     child.stderr.on('data', (c) => { stderr += pump(c, 'err'); });
     child.on('error', (err) => {
-      if (timer) clearTimeout(timer);
+      timer?.();
       logStream?.end();
       rmSync(tempDir, { recursive: true, force: true });
       resolve({
@@ -111,7 +112,7 @@ export function runExecSpec(exec, {
       });
     });
     child.on('close', (code, signal) => {
-      if (timer) clearTimeout(timer);
+      timer?.();
       logStream?.end();
       const envelope = exec.resultProtocol === 'envelope-file' ? readResultEnvelope(resultFile) : null;
       rmSync(tempDir, { recursive: true, force: true });
