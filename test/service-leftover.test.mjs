@@ -29,7 +29,7 @@ async function until(check, message) {
   assert.fail(message);
 }
 
-function setup(t, { code = '', graceSeconds = 1 } = {}) {
+function setup(t, { code = '', graceSeconds = 1, wrapped = false, otherServices = [] } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'jobd-leftover-'));
   const configDir = join(root, 'config');
   const stateDir = join(root, 'state');
@@ -38,14 +38,17 @@ function setup(t, { code = '', graceSeconds = 1 } = {}) {
   mkdirSync(join(configDir, 'jobs.d'), { recursive: true });
   writeFileSync(join(configDir, 'config.yaml'), 'ui:\n  port: 0\n');
   writeFileSync(join(configDir, 'profiles.yaml'), 'profiles: {}\n');
+  const command = [
+    process.execPath, '-e',
+    `${code} require('fs').appendFileSync(process.argv[1], process.pid + '\\n'); setInterval(() => {}, 1000)`,
+    pidFile,
+  ];
   writeFileSync(join(configDir, 'jobs.d', 'services.yaml'), JSON.stringify([{
     kind: 'service', id: 'web', title: 'web', description: 'web', enabled: true, autostart: true,
     restart: { policy: 'always', minDelaySeconds: 1, maxDelaySeconds: 2, crashLoopThreshold: { failures: 3, withinSeconds: 60 } },
     stop: { signal: 'SIGTERM', graceSeconds },
-    exec: {
-      command: [process.execPath, '-e', `${code} require('fs').appendFileSync(process.argv[1], process.pid + '\\n'); setInterval(() => {}, 1000)`, pidFile],
-    },
-  }]));
+    exec: { command: wrapped ? ['/bin/sh', '-c', '"$@" & wait', 'sh', ...command] : command },
+  }, ...otherServices]));
 
   const started = () => (existsSync(pidFile) ? readFileSync(pidFile, 'utf8').trim().split('\n').map(Number) : []);
   let daemon;
@@ -77,7 +80,7 @@ function setup(t, { code = '', graceSeconds = 1 } = {}) {
   return {
     stateDir, boot, crash, request, started,
     running: () => started().filter(isAlive),
-    runtime: async () => (await request('GET', '/api/services'))[0].runtime,
+    runtime: async (id = 'web') => (await request('GET', '/api/services')).find((service) => service.id === id).runtime,
   };
 }
 
@@ -111,10 +114,10 @@ test('start request does not run a second process while the leftover is still st
   await jobd.crash();
 
   await jobd.boot();
-  await jobd.request('POST', '/api/services/web/start');
-  await until(() => !isAlive(leftover), 'leftover survived the stop grace period');
+  const { pid } = await jobd.request('POST', '/api/services/web/start');
+  assert.equal(isAlive(leftover), false);
   await until(() => jobd.started().length === 2, 'service did not start again');
-  assert.deepEqual(jobd.running(), [jobd.started()[1]]);
+  assert.deepEqual(jobd.running(), [pid]);
 });
 
 test('service the user was stopping when the daemon crashed ends up stopped', { timeout: 60_000 }, async (t) => {
@@ -129,6 +132,58 @@ test('service the user was stopping when the daemon crashed ends up stopped', { 
   await until(() => jobd.running().length === 0, 'leftover survived');
   assert.equal(jobd.started().length, 1);
   assert.equal((await jobd.runtime()).state, 'stopped');
+});
+
+test('start requested while a stopped service is still exiting after a crash runs the service', { timeout: 60_000 }, async (t) => {
+  const jobd = setup(t, { code: IGNORE_SIGTERM });
+  await jobd.boot();
+  await until(() => jobd.running().length === 1, 'service did not start');
+  await jobd.request('POST', '/api/services/web/stop');
+  await jobd.crash();
+
+  await jobd.boot();
+  await jobd.request('POST', '/api/services/web/start');
+  await until(() => jobd.started().length === 2, 'requested start was lost');
+  assert.deepEqual(jobd.running(), [jobd.started()[1]]);
+});
+
+test('leftover worker that outlives its wrapper is stopped before the service starts again', { timeout: 60_000 }, async (t) => {
+  const jobd = setup(t, { code: IGNORE_SIGTERM, wrapped: true });
+  await jobd.boot();
+  await until(() => jobd.running().length === 1, 'service did not start');
+  await jobd.crash();
+
+  await jobd.boot();
+  await until(() => jobd.started().length === 2, 'service did not start again');
+  assert.deepEqual(jobd.running(), [jobd.started()[1]]);
+});
+
+test('slow leftover does not delay other services', { timeout: 60_000 }, async (t) => {
+  const other = {
+    kind: 'service', id: 'other', title: 'other', description: 'other', enabled: true, autostart: true,
+    restart: { policy: 'always', minDelaySeconds: 1, maxDelaySeconds: 2, crashLoopThreshold: { failures: 3, withinSeconds: 60 } },
+    stop: { signal: 'SIGTERM', graceSeconds: 1 },
+    exec: { command: ['/bin/sleep', '600'] },
+  };
+  const jobd = setup(t, { code: IGNORE_SIGTERM, graceSeconds: 10, otherServices: [other] });
+  let otherPid;
+  t.after(() => { if (isAlive(otherPid)) process.kill(otherPid, 'SIGKILL'); });
+  await jobd.boot();
+  await until(() => jobd.running().length === 1, 'service did not start');
+  const leftover = jobd.running();
+  const before = (await jobd.runtime('other')).pid;
+  otherPid = before;
+  await jobd.crash();
+
+  await jobd.boot();
+  await until(async () => {
+    const { state, pid } = await jobd.runtime('other');
+    if (state !== 'running' || pid === before) return false;
+    otherPid = pid;
+    return true;
+  }, 'other service did not start again');
+  assert.equal(isAlive(before), false);
+  assert.deepEqual(jobd.running(), leftover);
 });
 
 test('service that was unhealthy when the daemon crashed starts again', { timeout: 60_000 }, async (t) => {

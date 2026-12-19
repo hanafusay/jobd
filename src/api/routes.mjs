@@ -228,7 +228,7 @@ export function createRoutes(ctx) {
       assertSafeId(req.params.id);
       const svc = getServices().find((s) => s.id === req.params.id);
       if (!svc) return { status: 404, body: { error: 'not found' } };
-      return { body: supervisor.startService(svc) };
+      return { body: await supervisor.requestStart(svc) };
     },
     'POST /api/services/:id/stop': async (req) => {
       assertSafeId(req.params.id);

@@ -17,8 +17,10 @@ import {
 } from '../core/service-fsm.mjs';
 import { expandProfile } from '../core/schema.mjs';
 import { buildMinimalEnv } from './process-runner.mjs';
+import { readProcessIdentity, stopIdentifiedGroup } from './process-identity.mjs';
 
 const execFileAsync = promisify(execFile);
+const PROCESSES_KEY = 'service-processes';
 
 function httpLikeHealth(url, timeoutMs) {
   return new Promise((resolve) => {
@@ -53,6 +55,8 @@ export function createSupervisor(ctx) {
   const generations = new Map();
   const stopping = new Map();
   const lastHealthTick = new Map();
+  const stoppingLeftovers = new Map();
+  let leftovers = getKv(db, PROCESSES_KEY) ?? [];
   let ticking = false;
   let shuttingDown = false;
 
@@ -63,7 +67,7 @@ export function createSupervisor(ctx) {
     const meta = getKv(db, metaKey(serviceId)) ?? {};
     if (!row) return initialServiceState();
     const state = hydrateServiceMeta(row, meta);
-    if (row.state === 'running' && !children.has(serviceId)) {
+    if (['running', 'unhealthy'].includes(row.state) && !children.has(serviceId)) {
       return { ...state, state: 'stopped', pid: null };
     }
     return state;
@@ -83,8 +87,58 @@ export function createSupervisor(ctx) {
     });
   }
 
+  function persistProcesses() {
+    const owned = [...childLogs.values()].map((binding) => binding.process).filter(Boolean);
+    setKv(db, PROCESSES_KEY, [...leftovers, ...owned]);
+  }
+
+  function identifyProcess(serviceId, pid) {
+    try {
+      const identity = pid && readProcessIdentity(pid);
+      return identity ? { serviceId, pid, identity } : null;
+    } catch (err) {
+      console.error('[jobd] supervisor identify', serviceId, err.message);
+      return null;
+    }
+  }
+
+  function stopSettings(service) {
+    return { signal: service?.stop?.signal ?? 'SIGTERM', graceMs: (service?.stop?.graceSeconds ?? 10) * 1000 };
+  }
+
+  async function stopLeftover(leftover) {
+    const { serviceId, pid } = leftover;
+    const findService = () => getServices().find((entry) => entry.id === serviceId);
+    const { signal, graceMs } = stopSettings(findService());
+    try {
+      await stopIdentifiedGroup(leftover, signal, graceMs);
+    } catch (err) {
+      console.error('[jobd] supervisor leftover', serviceId, pid, err.message);
+      return;
+    }
+    leftovers = leftovers.filter((entry) => entry !== leftover);
+    persistProcesses();
+    if (!children.has(serviceId)) persist(serviceId, loadState(serviceId));
+    const service = findService();
+    if (service) startIfDue(service);
+  }
+
+  function stopLeftovers(targets) {
+    return Promise.all(targets.map((leftover) => {
+      if (!stoppingLeftovers.has(leftover)) {
+        stoppingLeftovers.set(leftover, stopLeftover(leftover).finally(() => stoppingLeftovers.delete(leftover)));
+      }
+      return stoppingLeftovers.get(leftover);
+    }));
+  }
+
+  function leftoversOf(serviceId) {
+    return leftovers.filter((leftover) => leftover.serviceId === serviceId);
+  }
+
   function startService(service) {
     if (!service.enabled || shuttingDown) return { skipped: true };
+    if (leftoversOf(service.id).length > 0) return { skipped: true, reason: 'previous-process-running' };
     const exec = expandProfile(service.exec, resolveProfiles());
     const generation = generations.get(service.id) ?? 0;
     const binding = { serviceId: service.id, generation, logPath: serviceLogPath(stateDir, service.id) };
@@ -101,11 +155,13 @@ export function createSupervisor(ctx) {
     });
     closeSync(out);
     child.unref();
+    binding.process = identifyProcess(service.id, child.pid);
     childLogs.set(child, binding);
     const owned = ownedChildren.get(service.id) ?? new Set();
     owned.add(child);
     ownedChildren.set(service.id, owned);
     children.set(service.id, child);
+    persistProcesses();
     let state = loadState(service.id);
     state = recordStart(state, child.pid);
     persist(service.id, state);
@@ -118,6 +174,7 @@ export function createSupervisor(ctx) {
     child.on('exit', (code, signal) => {
       const stillCurrent = children.get(service.id) === child;
       childLogs.delete(child);
+      persistProcesses();
       const owned = ownedChildren.get(service.id);
       owned?.delete(child);
       if (owned?.size === 0) ownedChildren.delete(service.id);
@@ -135,6 +192,25 @@ export function createSupervisor(ctx) {
       if (state.state === 'crash_loop') notifyFailure?.({ service, code, logPath: binding.logPath });
     });
     return { pid: child.pid };
+  }
+
+  function startIfDue(service, state = loadState(service.id), now = Date.now()) {
+    if (!service.autostart || currentChild(service.id) || !shouldRestartNow(state, now)) return false;
+    startService(service);
+    return true;
+  }
+
+  async function requestStart(service) {
+    const leftover = leftoversOf(service.id);
+    if (leftover.length === 0) return startService(service);
+    const generation = currentGeneration(service.id);
+    persist(service.id, { ...loadState(service.id), intentionalStop: false });
+    await stopLeftovers(leftover);
+    const current = getServices().find((entry) => entry.id === service.id);
+    if (!current || currentGeneration(service.id) !== generation) return { skipped: true, reason: 'service-replaced' };
+    if (loadState(service.id).intentionalStop) return { skipped: true, reason: 'stopped' };
+    const child = currentChild(service.id);
+    return child ? { pid: child.pid } : startService(current);
   }
 
   function currentGeneration(serviceId) {
@@ -192,15 +268,18 @@ export function createSupervisor(ctx) {
   }
 
   async function stopService(serviceId, service, reason = 'user') {
-    const grace = (service?.stop?.graceSeconds ?? 10) * 1000;
-    const sig = service?.stop?.signal ?? 'SIGTERM';
+    const { signal, graceMs } = stopSettings(service);
     const owned = [...(ownedChildren.get(serviceId) ?? [])];
     if (reason !== 'shutdown') {
       const state = loadState(serviceId);
       persist(serviceId, { ...state, state: 'stopped', pid: null, intentionalStop: true });
     }
-    if (owned.length === 0) return { ok: true, absent: true };
-    await Promise.all(owned.map((child) => signalChild(child, sig, grace, reason)));
+    const leftover = leftoversOf(serviceId);
+    if (owned.length === 0 && leftover.length === 0) return { ok: true, absent: true };
+    await Promise.all([
+      stopLeftovers(leftover),
+      ...owned.map((child) => signalChild(child, signal, graceMs, reason)),
+    ]);
     for (const child of owned) {
       if (children.get(serviceId) === child) children.delete(serviceId);
     }
@@ -221,17 +300,15 @@ export function createSupervisor(ctx) {
     if (ticking || shuttingDown) return;
     ticking = true;
     try {
+      stopLeftovers(leftovers).catch((err) => console.error('[jobd] supervisor leftovers', err));
       const services = getServices().filter((s) => s.kind === 'service' && s.enabled);
       for (const entry of services) {
         const svc = getServices().find((service) => service.id === entry.id);
         if (!svc?.enabled) continue;
         let state = loadState(svc.id);
         state = recordStableRunning(state, 60_000, now);
+        if (startIfDue(svc, state, now)) continue;
         const child = currentChild(svc.id);
-        if (!child && svc.autostart && shouldRestartNow(state, now)) {
-          startService(svc);
-          continue;
-        }
         if (svc.healthcheck && child) {
           const interval = (svc.healthcheck.intervalSeconds ?? 60) * 1000;
           const last = lastHealthTick.get(svc.id) ?? 0;
@@ -258,7 +335,7 @@ export function createSupervisor(ctx) {
 
   async function stopAll() {
     shuttingDown = true;
-    const ids = new Set(ownedChildren.keys());
+    const ids = new Set([...ownedChildren.keys(), ...leftovers.map((leftover) => leftover.serviceId)]);
     for (const svc of getServices()) {
       if (svc.kind === 'service') ids.add(svc.id);
     }
@@ -268,5 +345,5 @@ export function createSupervisor(ctx) {
     }
   }
 
-  return { tick, startService, stopService, restartService, stopAll, retargetServiceLog, children };
+  return { tick, startService, requestStart, stopService, restartService, stopAll, retargetServiceLog, children };
 }

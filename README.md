@@ -43,6 +43,9 @@ bash launchd/install.sh --register
 launchdの既定ラベルは `local.jobd` と `local.jobd-watchdog` です。
 既存の登録名を維持する場合は、`JOBD_LAUNCHD_LABEL_PREFIX` に既存のdaemonラベルを指定します。
 既存の登録がある環境で別のラベルを登録すると二重起動になるため、更新時には既存のラベルを使います。
+daemonが異常終了すると、常駐サービスのプロセスは動いたまま残ります。
+次に起動したdaemonは、残ったプロセスを止めてから、自動起動のサービスを起動し直します。
+記録したpidを別のプロセスが使っている場合は、開始時刻の違いで見分けて、そのプロセスを止めません。
 `JOBD_PATH` でdaemonのPATHを指定できます。
 Claude Codeの既定パスは利用者のホームディレクトリ内の `.local/bin/claude` です。
 別の場所のClaude Codeを使う場合は、ジョブまたはprofileの実行設定に環境変数を指定します。
