@@ -14,17 +14,20 @@ function usage() {
 function socketRequest(method, path, timeoutMs = 10_000) {
   return new Promise((resolve, reject) => {
     const sock = connect(socketPath);
-    const timer = setTimeout(() => {
+    const timer = timeoutMs && setTimeout(() => {
       sock.destroy();
       reject(new Error('socket timeout'));
     }, timeoutMs);
     let data = '';
     sock.on('connect', () => {
       sock.write(`${method} ${path}\n\n`);
-      sock.end();
     });
     sock.on('data', (c) => { data += c; });
-    sock.on('end', () => { clearTimeout(timer); resolve(data); });
+    sock.on('end', () => {
+      clearTimeout(timer);
+      if (data) resolve(data);
+      else reject(new Error('jobd closed the connection without a response'));
+    });
     sock.on('error', (err) => { clearTimeout(timer); reject(err); });
   });
 }
@@ -63,7 +66,7 @@ try {
     console.error('id required');
     process.exit(1);
   }
-  const raw = await socketRequest(spec[0], spec[1]);
+  const raw = await socketRequest(spec[0], spec[1], cmd === 'run' ? null : undefined);
   console.log(raw);
 } catch (err) {
   console.error(err.message);
