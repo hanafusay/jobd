@@ -96,6 +96,7 @@ export function createJobdServer({ host = '127.0.0.1', port = 18770, handle, soc
   if (socketPath) {
     mkdirSync(dirname(socketPath), { recursive: true });
     udsServer = net.createServer((socket) => {
+      socket.on('error', (err) => console.error('[jobd] socket client', err.message));
       let buf = '';
       socket.on('data', async (chunk) => {
         buf += chunk.toString('utf8');
