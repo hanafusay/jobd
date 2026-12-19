@@ -14,21 +14,17 @@ function usage() {
 function socketRequest(method, path, timeoutMs = 10_000) {
   return new Promise((resolve, reject) => {
     const sock = connect(socketPath);
-    const timer = timeoutMs && setTimeout(() => {
-      sock.destroy();
-      reject(new Error('socket timeout'));
-    }, timeoutMs);
+    sock.setTimeout(timeoutMs, () => sock.destroy(new Error('socket timeout')));
     let data = '';
     sock.on('connect', () => {
       sock.write(`${method} ${path}\n\n`);
     });
     sock.on('data', (c) => { data += c; });
     sock.on('end', () => {
-      clearTimeout(timer);
       if (data) resolve(data);
       else reject(new Error('jobd closed the connection without a response'));
     });
-    sock.on('error', (err) => { clearTimeout(timer); reject(err); });
+    sock.on('error', reject);
   });
 }
 
@@ -51,7 +47,7 @@ try {
   }
   const map = {
     list: ['GET', '/api/jobs'],
-    run: ['POST', `/api/jobs/${encId}/run-now`],
+    run: ['POST', `/api/jobs/${encId}/run-now`, 0],
     'dry-run': ['POST', `/api/jobs/${encId}/dry-run`],
     pause: ['POST', `/api/jobs/${encId}/pause`],
     resume: ['POST', `/api/jobs/${encId}/resume`],
@@ -66,7 +62,7 @@ try {
     console.error('id required');
     process.exit(1);
   }
-  const raw = await socketRequest(spec[0], spec[1], cmd === 'run' ? null : undefined);
+  const raw = await socketRequest(...spec);
   console.log(raw);
 } catch (err) {
   console.error(err.message);

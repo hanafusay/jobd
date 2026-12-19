@@ -22,14 +22,16 @@ function jobctl(socketPath, ...args) {
   return new Promise((resolve) => {
     execFile(process.execPath, [jobctlPath, ...args], {
       env: { ...process.env, JOBD_SOCKET: socketPath },
+      timeout: 30_000,
     }, (err, stdout, stderr) => resolve({ exitCode: err ? err.code : 0, stdout, stderr }));
   });
 }
 
-test('jobctl run prints the result of a job that takes time to finish', async (t) => {
+test('jobctl run waits past the 10 second limit of other commands', { timeout: 60_000 }, async (t) => {
   const socketPath = temporarySocket(t);
   const handle = async (method, path) => {
-    await sleep(300);
+    if (path.endsWith('/run-now')) await sleep(10_500);
+    if (path === '/api/jobs') await new Promise(() => {});
     return { body: { request: `${method} ${path}`, result: { status: 'ok' } } };
   };
   const server = createJobdServer({ port: 0, handle, socketPath });
@@ -40,7 +42,11 @@ test('jobctl run prints the result of a job that takes time to finish', async (t
   });
   await once(server.udsServer, 'listening');
 
-  const { exitCode, stdout } = await jobctl(socketPath, 'run', 'example');
+  const [{ exitCode, stdout }, list] = await Promise.all([
+    jobctl(socketPath, 'run', 'example'),
+    jobctl(socketPath, 'list'),
+  ]);
+  assert.deepEqual(list, { exitCode: 1, stdout: '', stderr: 'socket timeout\n' });
   assert.equal(exitCode, 0);
   assert.deepEqual(JSON.parse(stdout.split('\r\n\r\n')[1]), {
     request: 'POST /api/jobs/example/run-now',
