@@ -6,6 +6,16 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
+const RESUME_SCOPES = new Set(['daily']);
+const WITH_ENV_MAP = [
+  ['cwd', 'JOBD_CWD'],
+  ['model', 'JOBD_MODEL'],
+  ['maxTurns', 'JOBD_MAX_TURNS'],
+  ['prompt', 'JOBD_PROMPT'],
+  ['codexReasoningEffort', 'JOBD_CODEX_REASONING_EFFORT'],
+  ['resumeScope', 'JOBD_RESUME_SCOPE'],
+];
+
 function validateExec(exec, profiles) {
   assert(exec && typeof exec === 'object', 'exec must be an object');
   const hasCommand = Array.isArray(exec.command) && exec.command.length > 0;
@@ -23,6 +33,10 @@ function validateExec(exec, profiles) {
   }
   if (exec.resultProtocol) {
     assert(['exit-code', 'envelope-file'].includes(exec.resultProtocol), 'invalid resultProtocol');
+  }
+  if (exec.with?.resumeScope !== undefined && exec.with.resumeScope !== '') {
+    assert(RESUME_SCOPES.has(String(exec.with.resumeScope)), `invalid with.resumeScope: ${exec.with.resumeScope}`);
+    assert(!exec.worktree, 'exec.worktree and with.resumeScope are mutually exclusive');
   }
 }
 
@@ -115,6 +129,13 @@ export function expandProfile(exec, profiles) {
       }
     }
   }
+  if (withParams.resumeScope !== undefined && withParams.resumeScope !== '') {
+    assert(RESUME_SCOPES.has(String(withParams.resumeScope)), `invalid with.resumeScope: ${withParams.resumeScope}`);
+  }
+  const withEnv = {};
+  for (const [param, envKey] of WITH_ENV_MAP) {
+    if (withParams[param]) withEnv[envKey] = String(withParams[param]);
+  }
   const merged = {
     ...profile,
     ...exec,
@@ -123,11 +144,7 @@ export function expandProfile(exec, profiles) {
     env: {
       ...(profile.env ?? {}),
       ...(exec.env ?? {}),
-      ...(withParams.cwd ? { JOBD_CWD: String(withParams.cwd) } : {}),
-      ...(withParams.model ? { JOBD_MODEL: String(withParams.model) } : {}),
-      ...(withParams.maxTurns ? { JOBD_MAX_TURNS: String(withParams.maxTurns) } : {}),
-      ...(withParams.prompt ? { JOBD_PROMPT: String(withParams.prompt) } : {}),
-      ...(withParams.codexReasoningEffort ? { JOBD_CODEX_REASONING_EFFORT: String(withParams.codexReasoningEffort) } : {}),
+      ...withEnv,
     },
     resultProtocol: exec.resultProtocol ?? profile.resultProtocol ?? 'exit-code',
   };

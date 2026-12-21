@@ -50,6 +50,7 @@ export function createScheduler(ctx) {
     const profiles = resolveProfiles();
     if (trigger === 'dry-run') {
       const exec = expandProfile(job.exec, profiles);
+      exec.env = { ...(exec.env ?? {}), JOBD_JOB_ID: job.id, JOBD_STATE_DIR: stateDir };
       return runExecSpec(exec, { dryRun: true, cwd: exec.cwd });
     }
     if (!job.enabled) return { skipped: true, reason: 'disabled' };
@@ -75,6 +76,7 @@ export function createScheduler(ctx) {
       }
 
       const exec = expandProfile(job.exec, profiles);
+      exec.env = { ...(exec.env ?? {}), JOBD_JOB_ID: job.id, JOBD_STATE_DIR: stateDir };
       const wt = await createEphemeralWorktree(job.exec);
       const logPath = jobLogPath(stateDir, job.id, runId);
       const startedAt = Date.now();
