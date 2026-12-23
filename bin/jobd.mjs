@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { addNotification, getNotification, listNotifications, markNotificationRead } from '../src/store/notifications.mjs';
 import { reconcileServiceLogIdentities, serviceLogIdentityHooks } from '../src/store/service-log-identity.mjs';
+import { acquireDaemonLock } from '../src/store/daemon-lock.mjs';
 import * as dbApi from '../src/store/db.mjs';
 import * as logStore from '../src/store/log-store.mjs';
 import * as resourceLock from '../src/store/resource-lock.mjs';
@@ -17,9 +18,33 @@ import { createJobdServer, defaultSocketPath, defaultStateDir } from '../src/api
 import { mergeObserved } from '../src/observe/launchd-scanner.mjs';
 import { controlObserved } from '../src/observe/launchd-control.mjs';
 
+const USAGE = `jobd: ジョブと常駐サービスを動かすdaemonを起動する。引数は受け取らない。
+
+環境変数:
+  JOBD_CONFIG_DIR  設定の場所（既定: ~/.config/jobd）
+  JOBD_STATE_DIR   状態とソケットの場所（既定: ~/.local/state/jobd）
+
+動いているdaemonの操作には bin/jobctl.mjs を使う。`;
+
+const args = process.argv.slice(2);
+if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
+  console.log(USAGE);
+  process.exit(0);
+}
+if (args.length) {
+  console.error(`知らない引数: ${args.join(' ')}\n\n${USAGE}`);
+  process.exit(2);
+}
+
 const configDir = process.env.JOBD_CONFIG_DIR ?? defaultConfigDir();
 const stateDir = process.env.JOBD_STATE_DIR ?? defaultStateDir();
 mkdirSync(stateDir, { recursive: true });
+
+const daemonLock = acquireDaemonLock(stateDir);
+if (!daemonLock) {
+  console.error(`[jobd] ${stateDir} を使うjobdが動作中のため、起動しない。`);
+  process.exit(1);
+}
 
 const store = { ...dbApi, ...logStore, ...resourceLock, addNotification };
 const db = dbApi.openDatabase(join(stateDir, 'state.db'));
@@ -142,6 +167,7 @@ async function shutdown() {
   clearInterval(supervisorTimer);
   clearInterval(heartbeatTimer);
   await supervisor.stopAll();
+  daemonLock.close();
   process.exit(0);
 }
 
