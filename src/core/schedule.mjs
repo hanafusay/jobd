@@ -5,15 +5,25 @@ function toArray(v) {
   return Array.isArray(v) ? v : [v];
 }
 
+const formatters = new Map();
+
+function formatterFor(timeZone) {
+  let formatter = formatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+      hour12: false, weekday: 'short',
+    });
+    formatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 function tzParts(d, timeZone = 'Asia/Tokyo') {
-  const f = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-    hour12: false, weekday: 'short',
-  }).formatToParts(d);
   const map = {};
-  for (const p of f) map[p.type] = p.value;
+  for (const p of formatterFor(timeZone).formatToParts(d)) map[p.type] = p.value;
   const weekdayMap = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 0 };
   return {
     year: Number(map.year),
@@ -98,8 +108,11 @@ export function computeNextRun(schedule, now = new Date()) {
   }
   const tz = schedule.timezone ?? 'Asia/Tokyo';
   const minute = Math.floor(now.getTime() / 60_000) * 60_000;
-  const nextMs = findCalendarMinute(schedule, minute, minute + 62 * DAY_MS, false, tz);
-  return nextMs === null ? null : new Date(nextMs);
+  for (const days of [1, 8, 62]) {
+    const nextMs = findCalendarMinute(schedule, minute, minute + days * DAY_MS, false, tz);
+    if (nextMs !== null) return new Date(nextMs);
+  }
+  return null;
 }
 
 export function latestScheduledMinute(schedule, after, through) {
