@@ -36,9 +36,9 @@ test('next run equals the first slot of the whole search period across time zone
   }
 });
 
-test('next run of an every-minute calendar takes well under a second of CPU', () => {
+test('next run of an every-minute calendar takes under 300ms of CPU', () => {
   const started = process.cpuUsage();
   nextRunIso({ weekday: 'daily', hour: range(24), minute: range(60) }, '2026-12-24T11:30:00+09:00');
   const { user, system } = process.cpuUsage(started);
-  assert.ok(user + system < 1_000_000, `${(user + system) / 1000}ms`);
+  assert.ok(user + system < 300_000, `${(user + system) / 1000}ms`);
 });

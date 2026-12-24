@@ -1,4 +1,5 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
+const WIDENING_SEARCH_DAYS = [1, 8, 62];
 const WEEKDAY_LABELS_JA = { 1: '月', 2: '火', 3: '水', 4: '木', 5: '金', 6: '土', 0: '日' };
 
 function toArray(v) {
@@ -108,7 +109,7 @@ export function computeNextRun(schedule, now = new Date()) {
   }
   const tz = schedule.timezone ?? 'Asia/Tokyo';
   const minute = Math.floor(now.getTime() / 60_000) * 60_000;
-  for (const days of [1, 8, 62]) {
+  for (const days of WIDENING_SEARCH_DAYS) {
     const nextMs = findCalendarMinute(schedule, minute, minute + days * DAY_MS, false, tz);
     if (nextMs !== null) return new Date(nextMs);
   }
