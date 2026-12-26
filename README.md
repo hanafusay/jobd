@@ -107,13 +107,15 @@ CLIのコマンドは、実行ファイルと引数を1件ずつ入力します�
 検証用daemonは本番と異なるディレクトリ・ポートを指定します。
 秘密情報や実際の依頼内容をリポジトリへ保存しません。
 
-設定例は次のとおりです。
+定期ジョブの設定例は次のとおりです。
+`~/.config/jobd/jobs.d/example.yaml` に置き、`node bin/jobctl.mjs reload` で読み込みます。
+`enabled: false` のジョブは停止中で、定期実行も「今すぐ実行」も飛ばします。
 
 ```yaml
 kind: scheduled
 id: example-job
 description: サンプル実行
-enabled: false
+enabled: true
 schedule:
   type: calendar
   timezone: Asia/Tokyo
@@ -123,6 +125,26 @@ schedule:
 exec:
   command: [node, -e, 'console.log("hello")']
   resultProtocol: exit-code
+```
+
+常駐サービスの設定例は次のとおりです。
+jobdの起動と一緒に起こすには、`enabled` と `autostart` の両方を `true` にします。
+`command` と `cwd` は、実行ファイルとディレクトリの絶対パスに置き換えます。
+
+```yaml
+kind: service
+id: example-service
+title: サンプル常駐
+enabled: true
+autostart: true
+restart:
+  policy: always
+  minDelaySeconds: 2
+  maxDelaySeconds: 60
+  crashLoopThreshold: {failures: 5, withinSeconds: 60}
+exec:
+  command: [/usr/bin/python3, -m, http.server, '8000', --bind, 127.0.0.1]
+  cwd: /Users/you/public
 ```
 
 `timeoutSeconds` は、Macが起きている時間だけで数えます。

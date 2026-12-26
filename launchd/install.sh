@@ -69,6 +69,8 @@ write_plist "${LABEL_PREFIX}" "$REPO_ROOT/bin/jobd.mjs" "true" "" "$JOB_STDOUT" 
 write_plist "${LABEL_PREFIX}-watchdog" "$REPO_ROOT/bin/jobd-watchdog.mjs" "false" "<key>StartInterval</key><integer>60</integer>" "$WD_STDOUT" "$WD_STDERR"
 
 if [[ "$REGISTER" == true ]]; then
+  # 監視は登録の直後にも動くため、daemon が書く前の heartbeat を置いて3分待たせる
+  echo "$(date +%s)000" > "$STATE_DIR/heartbeat"
   UID_NUM="$(id -u)"
   launchctl bootout "gui/${UID_NUM}" "$OUT_DIR/${LABEL_PREFIX}.plist" 2>/dev/null || true
   launchctl bootout "gui/${UID_NUM}" "$OUT_DIR/${LABEL_PREFIX}-watchdog.plist" 2>/dev/null || true
