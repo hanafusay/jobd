@@ -66,7 +66,6 @@ WD_STDOUT="$STATE_DIR/logs/daemon/watchdog.log"
 WD_STDERR="$STATE_DIR/logs/daemon/watchdog.err"
 
 write_plist "${LABEL_PREFIX}" "$REPO_ROOT/bin/jobd.mjs" "true" "" "$JOB_STDOUT" "$JOB_STDERR" "true"
-# 監視を読み込み直後に動かすと daemon が heartbeat を書く前に通知するため、最初の間隔を待つ
 write_plist "${LABEL_PREFIX}-watchdog" "$REPO_ROOT/bin/jobd-watchdog.mjs" "false" "<key>StartInterval</key><integer>60</integer>" "$WD_STDOUT" "$WD_STDERR" "false"
 
 if [[ "$REGISTER" == true ]]; then
