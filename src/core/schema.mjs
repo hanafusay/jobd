@@ -40,6 +40,12 @@ function validateExec(exec, profiles) {
   }
 }
 
+const RULE_KEYS = new Set(['hour', 'minute', 'weekday', 'monthday']);
+
+function isWeekday(value) {
+  return ['daily', 'weekdays', 'weekends'].includes(value) || (Number.isInteger(value) && value >= 0 && value <= 6);
+}
+
 function validateCalendarRule(rule) {
   assert(rule?.hour !== undefined, 'calendar.hour required');
   assert(rule.minute !== undefined, 'calendar.minute required');
@@ -59,7 +65,12 @@ function validateSchedule(schedule) {
     for (const key of ['hour', 'minute', 'weekday', 'monthday']) {
       assert(schedule[key] === undefined, `calendar.${key} and calendar.rules are mutually exclusive`);
     }
-    schedule.rules.forEach(validateCalendarRule);
+    for (const rule of schedule.rules) {
+      validateCalendarRule(rule);
+      const unknown = Object.keys(rule).filter((key) => !RULE_KEYS.has(key));
+      assert(!unknown.length, `calendar.rules: unknown key ${unknown.join(', ')}`);
+      assert([rule.weekday ?? []].flat().every(isWeekday), `calendar.rules: unknown weekday ${rule.weekday}`);
+    }
   } else if (schedule.type === 'interval') {
     assert(Number.isFinite(schedule.everySeconds) && schedule.everySeconds > 0, 'interval.everySeconds');
   } else {

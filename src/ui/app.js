@@ -439,6 +439,7 @@ function openEditor(item) {
   };
 
   const sched = item?.schedule ?? { type: 'calendar', hour: 9, minute: 0, weekday: 'weekdays', timezone: 'Asia/Tokyo' };
+  const hasRules = Boolean(sched.rules);
   const exec = item?.exec ?? { profile: state.profiles[0]?.id ?? '', with: { prompt: '', model: '', cwd: '' }, command: [] };
 
   addField('id', 'ID', 'text', item?.id ?? `job-${crypto.randomUUID()}`);
@@ -562,17 +563,18 @@ function openEditor(item) {
     };
     fields.profile.onchange = () => updateExecution(true);
     updateExecution();
-    const rulesNote = el('p', 'row-meta', '時刻の組が複数あります。組の変更は設定ファイル（YAML）で行います。保存しても組は変わりません。');
+    const rulesNote = el('p', 'row-meta', '時刻は組（rules）で設定されています。変更は設定ファイル（YAML）で行い、「設定リロード」を押します。画面で保存しても組は変わりません。');
     fields.scheduleType.parentElement.append(rulesNote);
     const updateSchedule = () => {
       const calendar = fields.scheduleType.value === 'calendar';
-      const single = calendar && !sched.rules;
+      const single = calendar && !hasRules;
       for (const name of ['hour','minute']) fields[name].parentElement.hidden = !single;
       fields.calendarMode.parentElement.hidden = !single;
       fields.weekday.parentElement.hidden = !single || fields.calendarMode.value === 'monthly';
       fields.monthday.parentElement.hidden = !single || fields.calendarMode.value !== 'monthly';
       fields.everySeconds.parentElement.hidden = calendar;
-      rulesNote.hidden = !calendar || !sched.rules;
+      rulesNote.hidden = !hasRules;
+      fields.scheduleType.disabled = hasRules;
     };
     fields.scheduleType.onchange = updateSchedule;
     fields.calendarMode.onchange = updateSchedule;
@@ -647,7 +649,7 @@ function openEditor(item) {
       const stopped = fields.enabled.value === 'false' ? '現在は停止設定です。' : '';
       if (fields.scheduleType.value === 'interval') {
         scheduleConfirmation.textContent = `${stopped}実行予定: ${fields.everySeconds.value}秒ごと。`;
-      } else if (sched.rules) {
+      } else if (hasRules) {
         scheduleConfirmation.textContent = `${stopped}実行予定: ${item.scheduleLabel}（${sched.timezone ?? 'Asia/Tokyo'}）。`;
       } else {
         const day = fields.calendarMode.value === 'monthly' ? `毎月${fields.monthday.value}日` : fields.weekday.selectedOptions[0]?.textContent ?? '毎日';

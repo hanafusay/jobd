@@ -50,6 +50,7 @@ function zonedTimeMs({ year, month, day, hour, minute }, timeZone) {
 function matchesWeekday(weekday, w) {
   if (weekday === undefined || weekday === 'daily') return true;
   if (weekday === 'weekdays') return w >= 1 && w <= 5;
+  if (weekday === 'weekends') return w === 0 || w === 6;
   if (typeof weekday === 'number') return weekday === w;
   if (Array.isArray(weekday)) return weekday.includes(w);
   return false;
@@ -75,23 +76,18 @@ export function enumerateCalendarSlots(schedule, afterMs, throughMs, timeZone = 
     }
     return slots;
   }
+  const rules = rulesOf(schedule);
   const slots = new Set();
   const end = throughMs + DAY_MS;
-  for (const rule of rulesOf(schedule)) {
-    const hours = toArray(rule.hour);
-    const minutes = toArray(rule.minute);
-    let cursor = new Date(afterMs);
-    while (cursor.getTime() <= end) {
-      const parts = tzParts(cursor, timeZone);
-      if (dayMatches(rule, parts)) {
-        for (const hour of hours) {
-          for (const minute of minutes) {
-            const ms = zonedTimeMs({ year: parts.year, month: parts.month, day: parts.day, hour, minute }, timeZone);
-            if (ms > afterMs && ms <= throughMs) slots.add(ms);
-          }
+  for (let day = afterMs; day <= end; day += DAY_MS) {
+    const parts = tzParts(new Date(day), timeZone);
+    for (const rule of rules.filter((r) => dayMatches(r, parts))) {
+      for (const hour of toArray(rule.hour)) {
+        for (const minute of toArray(rule.minute)) {
+          const ms = zonedTimeMs({ year: parts.year, month: parts.month, day: parts.day, hour, minute }, timeZone);
+          if (ms > afterMs && ms <= throughMs) slots.add(ms);
         }
       }
-      cursor = new Date(cursor.getTime() + DAY_MS);
     }
   }
   return [...slots].sort((a, b) => a - b);
@@ -144,6 +140,7 @@ export function describeSchedule(schedule) {
 
 function describeRule(schedule) {
   const wPart = schedule.weekday === 'weekdays' ? '平日'
+    : schedule.weekday === 'weekends' ? '土日'
     : schedule.weekday === 'daily' ? '毎日'
       : schedule.weekday === undefined ? '毎日'
         : Array.isArray(schedule.weekday)

@@ -43,4 +43,14 @@ test('rules are validated and cannot be mixed with a top-level time', () => {
   assert.throws(() => validateEntry(entry({ type: 'calendar', rules: [] })), /non-empty/);
   assert.throws(() => validateEntry(entry({ type: 'calendar', rules: [{ hour: 9 }] })), /minute required/);
   assert.throws(() => validateEntry(entry({ ...schedule, hour: 9 })), /mutually exclusive/);
+  const rules = (rule) => entry({ type: 'calendar', rules: [{ hour: 9, minute: 0, ...rule }] });
+  assert.throws(() => validateEntry(rules({ timezone: 'UTC' })), /unknown key timezone/);
+  assert.throws(() => validateEntry(rules({ weekday: 'sunday' })), /unknown weekday/);
+});
+
+test('weekends runs on Saturday and Sunday', () => {
+  const weekends = { type: 'calendar', rules: [{ weekday: 'weekends', hour: 12, minute: 0 }] };
+  assert.equal(computeNextRun(weekends, jst('2026-01-02T13:00:00')).toISOString(), jst('2026-01-03T12:00:00').toISOString());
+  assert.equal(computeNextRun(weekends, jst('2026-01-03T13:00:00')).toISOString(), jst('2026-01-04T12:00:00').toISOString());
+  assert.equal(describeSchedule(weekends), '土日 12:00');
 });
