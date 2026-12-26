@@ -25,7 +25,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 write_plist() {
-  local label="$1" program="$2" keep_alive="$3" interval="$4" stdout="$5" stderr="$6"
+  local label="$1" program="$2" keep_alive="$3" interval="$4" stdout="$5" stderr="$6" run_at_load="$7"
   local out="$OUT_DIR/${label}.plist"
   mkdir -p "$(dirname "$stdout")" "$(dirname "$stderr")"
   cat > "$out" <<EOF
@@ -51,7 +51,7 @@ write_plist() {
   <key>StandardOutPath</key><string>${stdout}</string>
   <key>StandardErrorPath</key><string>${stderr}</string>
   <key>KeepAlive</key><${keep_alive}/>
-  <key>RunAtLoad</key><true/>
+  <key>RunAtLoad</key><${run_at_load}/>
   ${interval}
 </dict>
 </plist>
@@ -59,18 +59,17 @@ EOF
   echo "wrote $out"
 }
 
-mkdir -p "$OUT_DIR" "$STATE_DIR/logs/daemon"
+mkdir -p "$OUT_DIR" "$STATE_DIR/logs/daemon" "$CONFIG_DIR/jobs.d"
 JOB_STDOUT="$STATE_DIR/logs/daemon/jobd.log"
 JOB_STDERR="$STATE_DIR/logs/daemon/jobd.err"
 WD_STDOUT="$STATE_DIR/logs/daemon/watchdog.log"
 WD_STDERR="$STATE_DIR/logs/daemon/watchdog.err"
 
-write_plist "${LABEL_PREFIX}" "$REPO_ROOT/bin/jobd.mjs" "true" "" "$JOB_STDOUT" "$JOB_STDERR"
-write_plist "${LABEL_PREFIX}-watchdog" "$REPO_ROOT/bin/jobd-watchdog.mjs" "false" "<key>StartInterval</key><integer>60</integer>" "$WD_STDOUT" "$WD_STDERR"
+write_plist "${LABEL_PREFIX}" "$REPO_ROOT/bin/jobd.mjs" "true" "" "$JOB_STDOUT" "$JOB_STDERR" "true"
+# 監視を読み込み直後に動かすと daemon が heartbeat を書く前に通知するため、最初の間隔を待つ
+write_plist "${LABEL_PREFIX}-watchdog" "$REPO_ROOT/bin/jobd-watchdog.mjs" "false" "<key>StartInterval</key><integer>60</integer>" "$WD_STDOUT" "$WD_STDERR" "false"
 
 if [[ "$REGISTER" == true ]]; then
-  # 監視は登録の直後にも動くため、daemon が書く前の heartbeat を置いて3分待たせる
-  echo "$(date +%s)000" > "$STATE_DIR/heartbeat"
   UID_NUM="$(id -u)"
   launchctl bootout "gui/${UID_NUM}" "$OUT_DIR/${LABEL_PREFIX}.plist" 2>/dev/null || true
   launchctl bootout "gui/${UID_NUM}" "$OUT_DIR/${LABEL_PREFIX}-watchdog.plist" 2>/dev/null || true

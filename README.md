@@ -108,23 +108,24 @@ CLIのコマンドは、実行ファイルと引数を1件ずつ入力します�
 秘密情報や実際の依頼内容をリポジトリへ保存しません。
 
 定期ジョブの設定例は次のとおりです。
-`~/.config/jobd/jobs.d/example.yaml` に置き、`node bin/jobctl.mjs reload` で読み込みます。
+`~/.config/jobd/jobs.d/example.yaml` に置き、`node bin/jobctl.mjs reload` で読み込みます（ディレクトリが無ければ `mkdir -p ~/.config/jobd/jobs.d`）。
 `enabled: false` のジョブは停止中で、定期実行も「今すぐ実行」も飛ばします。
 
 ```yaml
-kind: scheduled
-id: example-job
-description: サンプル実行
-enabled: true
-schedule:
-  type: calendar
-  timezone: Asia/Tokyo
-  weekday: weekdays
-  hour: 9
-  minute: 0
-exec:
-  command: [node, -e, 'console.log("hello")']
-  resultProtocol: exit-code
+- kind: scheduled
+  id: example-job
+  description: サンプル実行
+  enabled: true
+  schedule:
+    type: calendar
+    timezone: Asia/Tokyo
+    weekday: weekdays
+    hour: 9
+    minute: 0
+  exec:
+    command: [node, -e, 'console.log("hello")']
+    resultProtocol: exit-code
+  timeoutSeconds: 60
 ```
 
 常駐サービスの設定例は次のとおりです。
@@ -132,19 +133,19 @@ jobdの起動と一緒に起こすには、`enabled` と `autostart` の両方�
 `command` と `cwd` は、実行ファイルとディレクトリの絶対パスに置き換えます。
 
 ```yaml
-kind: service
-id: example-service
-title: サンプル常駐
-enabled: true
-autostart: true
-restart:
-  policy: always
-  minDelaySeconds: 2
-  maxDelaySeconds: 60
-  crashLoopThreshold: {failures: 5, withinSeconds: 60}
-exec:
-  command: [/usr/bin/python3, -m, http.server, '8000', --bind, 127.0.0.1]
-  cwd: /Users/you/public
+- kind: service
+  id: example-service
+  title: サンプル常駐
+  enabled: true
+  autostart: true
+  restart:
+    policy: always
+    minDelaySeconds: 2
+    maxDelaySeconds: 60
+    crashLoopThreshold: {failures: 5, withinSeconds: 60}
+  exec:
+    command: [/usr/bin/python3, -m, http.server, '8000', --bind, 127.0.0.1]
+    cwd: /Users/you/public
 ```
 
 `timeoutSeconds` は、Macが起きている時間だけで数えます。
