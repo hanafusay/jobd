@@ -562,13 +562,17 @@ function openEditor(item) {
     };
     fields.profile.onchange = () => updateExecution(true);
     updateExecution();
+    const rulesNote = el('p', 'row-meta', '時刻の組が複数あります。組の変更は設定ファイル（YAML）で行います。保存しても組は変わりません。');
+    fields.scheduleType.parentElement.append(rulesNote);
     const updateSchedule = () => {
       const calendar = fields.scheduleType.value === 'calendar';
-      for (const name of ['hour','minute','weekday']) fields[name].parentElement.hidden = !calendar;
-      fields.calendarMode.parentElement.hidden = !calendar;
-      fields.weekday.parentElement.hidden = !calendar || fields.calendarMode.value === 'monthly';
-      fields.monthday.parentElement.hidden = !calendar || fields.calendarMode.value !== 'monthly';
+      const single = calendar && !sched.rules;
+      for (const name of ['hour','minute']) fields[name].parentElement.hidden = !single;
+      fields.calendarMode.parentElement.hidden = !single;
+      fields.weekday.parentElement.hidden = !single || fields.calendarMode.value === 'monthly';
+      fields.monthday.parentElement.hidden = !single || fields.calendarMode.value !== 'monthly';
       fields.everySeconds.parentElement.hidden = calendar;
+      rulesNote.hidden = !calendar || !sched.rules;
     };
     fields.scheduleType.onchange = updateSchedule;
     fields.calendarMode.onchange = updateSchedule;
@@ -643,6 +647,8 @@ function openEditor(item) {
       const stopped = fields.enabled.value === 'false' ? '現在は停止設定です。' : '';
       if (fields.scheduleType.value === 'interval') {
         scheduleConfirmation.textContent = `${stopped}実行予定: ${fields.everySeconds.value}秒ごと。`;
+      } else if (sched.rules) {
+        scheduleConfirmation.textContent = `${stopped}実行予定: ${item.scheduleLabel}（${sched.timezone ?? 'Asia/Tokyo'}）。`;
       } else {
         const day = fields.calendarMode.value === 'monthly' ? `毎月${fields.monthday.value}日` : fields.weekday.selectedOptions[0]?.textContent ?? '毎日';
         scheduleConfirmation.textContent = `${stopped}実行予定: ${day} ${fields.hour.value.padStart(2, '0')}:${fields.minute.value.padStart(2, '0')}（${sched.timezone ?? 'Asia/Tokyo'}）。`;

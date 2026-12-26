@@ -55,6 +55,10 @@ function matchesWeekday(weekday, w) {
   return false;
 }
 
+function rulesOf(schedule) {
+  return schedule.rules ?? [schedule];
+}
+
 function dayMatches(schedule, parts) {
   if (schedule.monthday !== undefined) return toArray(schedule.monthday).includes(parts.day);
   return matchesWeekday(schedule.weekday, parts.weekday);
@@ -71,26 +75,26 @@ export function enumerateCalendarSlots(schedule, afterMs, throughMs, timeZone = 
     }
     return slots;
   }
-  const hours = toArray(schedule.hour);
-  const minutes = toArray(schedule.minute);
-  const slots = [];
-  let cursor = new Date(Math.max(afterMs, afterMs - DAY_MS));
+  const slots = new Set();
   const end = throughMs + DAY_MS;
-  while (cursor.getTime() <= end) {
-    const parts = tzParts(cursor, timeZone);
-    if (!dayMatches(schedule, parts)) {
-      cursor = new Date(cursor.getTime() + DAY_MS);
-      continue;
-    }
-    for (const hour of hours) {
-      for (const minute of minutes) {
-        const ms = zonedTimeMs({ year: parts.year, month: parts.month, day: parts.day, hour, minute }, timeZone);
-        if (ms > afterMs && ms <= throughMs) slots.push(ms);
+  for (const rule of rulesOf(schedule)) {
+    const hours = toArray(rule.hour);
+    const minutes = toArray(rule.minute);
+    let cursor = new Date(afterMs);
+    while (cursor.getTime() <= end) {
+      const parts = tzParts(cursor, timeZone);
+      if (dayMatches(rule, parts)) {
+        for (const hour of hours) {
+          for (const minute of minutes) {
+            const ms = zonedTimeMs({ year: parts.year, month: parts.month, day: parts.day, hour, minute }, timeZone);
+            if (ms > afterMs && ms <= throughMs) slots.add(ms);
+          }
+        }
       }
+      cursor = new Date(cursor.getTime() + DAY_MS);
     }
-    cursor = new Date(cursor.getTime() + DAY_MS);
   }
-  return slots.sort((a, b) => a - b);
+  return [...slots].sort((a, b) => a - b);
 }
 
 function findCalendarMinute(schedule, after, through, reverse, timeZone) {
@@ -135,6 +139,10 @@ export function describeSchedule(schedule) {
     const mins = Math.round(schedule.everySeconds / 60);
     return mins >= 60 ? `${Math.round(mins / 60)}時間間隔` : `${mins}分間隔`;
   }
+  return rulesOf(schedule).map(describeRule).join(' ／ ');
+}
+
+function describeRule(schedule) {
   const wPart = schedule.weekday === 'weekdays' ? '平日'
     : schedule.weekday === 'daily' ? '毎日'
       : schedule.weekday === undefined ? '毎日'

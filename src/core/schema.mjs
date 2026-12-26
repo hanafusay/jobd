@@ -40,14 +40,26 @@ function validateExec(exec, profiles) {
   }
 }
 
+function validateCalendarRule(rule) {
+  assert(rule?.hour !== undefined, 'calendar.hour required');
+  assert(rule.minute !== undefined, 'calendar.minute required');
+  if (rule.monthday !== undefined && rule.weekday !== undefined) {
+    throw new Error('calendar.monthday and calendar.weekday are mutually exclusive');
+  }
+}
+
 function validateSchedule(schedule) {
   assert(schedule?.type, 'schedule.type required');
   if (schedule.type === 'calendar') {
-    assert(schedule.hour !== undefined, 'calendar.hour required');
-    assert(schedule.minute !== undefined, 'calendar.minute required');
-    if (schedule.monthday !== undefined && schedule.weekday !== undefined) {
-      throw new Error('calendar.monthday and calendar.weekday are mutually exclusive');
+    if (schedule.rules === undefined) {
+      validateCalendarRule(schedule);
+      return;
     }
+    assert(Array.isArray(schedule.rules) && schedule.rules.length > 0, 'calendar.rules must be a non-empty array');
+    for (const key of ['hour', 'minute', 'weekday', 'monthday']) {
+      assert(schedule[key] === undefined, `calendar.${key} and calendar.rules are mutually exclusive`);
+    }
+    schedule.rules.forEach(validateCalendarRule);
   } else if (schedule.type === 'interval') {
     assert(Number.isFinite(schedule.everySeconds) && schedule.everySeconds > 0, 'interval.everySeconds');
   } else {

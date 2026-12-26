@@ -34,6 +34,13 @@ test('unchanged monthly editor preserves all configuration and command arguments
   assert.deepEqual(payload(f, false, job), { ...job, description: 'Updated description' });
 });
 
+test('editing a job with several schedule rules keeps every rule', () => {
+  const item = { ...job, schedule: { type: 'calendar', timezone: 'UTC', rules: [{ weekday: 'weekdays', hour: 9, minute: 0 }, { weekday: [6, 0], hour: 12, minute: 0 }] } };
+  const f = fields({ scheduleType: 'calendar', weekday: '', hour: '9', minute: '0', enabled: 'true' });
+  f.enabled.value = 'false';
+  assert.deepEqual(payload(f, false, item), { ...item, enabled: false });
+});
+
 test('explicit weekday change replaces monthday without changing timezone', () => {
   const f = fields({ weekday: '' });
   f.weekday.value = 'weekdays';

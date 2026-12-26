@@ -128,6 +128,20 @@ CLIのコマンドは、実行ファイルと引数を1件ずつ入力します�
   timeoutSeconds: 60
 ```
 
+曜日によって時刻が違うジョブは、`hour`・`minute`・`weekday`（または `monthday`）の組を `rules` に並べます。
+どれかの組に当たる時刻に実行し、組が重なる時刻は1回だけ実行します。
+`rules` を使うときは、`rules` の外に `hour` などを書けません。
+画面では時刻と次回の実行日時を確認でき、組の変更は YAML で行います。
+
+```yaml
+  schedule:
+    type: calendar
+    timezone: Asia/Tokyo
+    rules:
+      - {weekday: weekdays, hour: 9, minute: 0}
+      - {weekday: [6, 0], hour: 12, minute: 0}
+```
+
 常駐サービスの設定例は次のとおりです。
 jobdの起動と一緒に起こすには、`enabled` と `autostart` の両方を `true` にします。
 `command` と `cwd` は、実行ファイルとディレクトリの絶対パスに置き換えます。
